@@ -740,13 +740,15 @@ func (h *JackettHandler) TestIndexer(w http.ResponseWriter, r *http.Request) {
 		Msg("Testing torznab indexer connectivity")
 
 	// Run a lightweight search via the service to validate connectivity
-	// Use CacheModeBypass and SkipHistory to prevent test searches from cluttering search history
+	// Use CacheModeBypass, SkipHistory, and SkipCache to prevent test searches from
+	// cluttering search history or polluting the result cache.
 	testReq := &jackett.TorznabSearchRequest{
 		Query:       "test",
 		Limit:       1,
 		IndexerIDs:  []int{id},
 		CacheMode:   jackett.CacheModeBypass,
 		SkipHistory: true,
+		SkipCache:   true,
 		OnAllComplete: func(*jackett.SearchResponse, error) {
 			// Ignore results for connectivity test
 		},

@@ -761,6 +761,123 @@ func TestSearchCachesAfterDeadlineWhenCoverageComplete(t *testing.T) {
 	}
 }
 
+// TestSkipHistoryDoesNotPreventCachePersistence verifies that setting SkipHistory=true
+// (used by internal continuation passes such as the crossseed alternate-connector spelling
+// pass) does not prevent results from being written to the Torznab search cache.
+// Previously SkipHistory gated both history recording and cache persistence; SkipCache is
+// now the dedicated flag for suppressing cache writes.
+func TestSkipHistoryDoesNotPreventCachePersistence(t *testing.T) {
+	store := &mockTorznabIndexerStore{
+		indexers: []*models.TorznabIndexer{
+			{ID: 1, Name: "IndexerOne", Enabled: true},
+		},
+	}
+	service := NewService(store)
+	service.searchCacheEnabled = true
+	service.searchCacheTTL = time.Hour
+
+	var stored *models.TorznabSearchCacheEntry
+	service.searchCache = &fakeSearchCache{
+		storeFn: func(_ context.Context, entry *models.TorznabSearchCacheEntry) error {
+			stored = entry
+			return nil
+		},
+	}
+	service.searchExecutor = func(_ context.Context, indexers []*models.TorznabIndexer, _ url.Values, _ *searchContext) ([]Result, []int, error) {
+		results := []Result{{IndexerID: indexers[0].ID, Tracker: indexers[0].Name, Title: "Result", GUID: "g1", Link: "http://x/1"}}
+		coverage := []int{indexers[0].ID}
+		return results, coverage, nil
+	}
+
+	req := &TorznabSearchRequest{
+		Query:       "Example",
+		Categories:  []int{CategoryTV},
+		SkipHistory: true, // internal continuation pass — must not prevent cache write
+	}
+	respCh := make(chan *SearchResponse, 1)
+	errCh := make(chan error, 1)
+	req.OnAllComplete = func(resp *SearchResponse, err error) {
+		if err != nil {
+			errCh <- err
+		} else {
+			respCh <- resp
+		}
+	}
+
+	if err := service.Search(context.Background(), req); err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+
+	select {
+	case <-respCh:
+	case err := <-errCh:
+		t.Fatalf("Search callback returned error: %v", err)
+	case <-time.After(1 * time.Second):
+		t.Fatal("Search timed out")
+	}
+
+	if stored == nil {
+		t.Fatal("expected cache entry to be stored when SkipHistory=true but SkipCache=false")
+	}
+}
+
+// TestSkipCachePreventsCachePersistence verifies that SkipCache=true suppresses the cache write
+// even when the search otherwise produces network coverage.
+func TestSkipCachePreventsCachePersistence(t *testing.T) {
+	store := &mockTorznabIndexerStore{
+		indexers: []*models.TorznabIndexer{
+			{ID: 1, Name: "IndexerOne", Enabled: true},
+		},
+	}
+	service := NewService(store)
+	service.searchCacheEnabled = true
+	service.searchCacheTTL = time.Hour
+
+	var stored *models.TorznabSearchCacheEntry
+	service.searchCache = &fakeSearchCache{
+		storeFn: func(_ context.Context, entry *models.TorznabSearchCacheEntry) error {
+			stored = entry
+			return nil
+		},
+	}
+	service.searchExecutor = func(_ context.Context, indexers []*models.TorznabIndexer, _ url.Values, _ *searchContext) ([]Result, []int, error) {
+		results := []Result{{IndexerID: indexers[0].ID, Tracker: indexers[0].Name, Title: "Result", GUID: "g1", Link: "http://x/1"}}
+		coverage := []int{indexers[0].ID}
+		return results, coverage, nil
+	}
+
+	req := &TorznabSearchRequest{
+		Query:      "Example",
+		Categories: []int{CategoryTV},
+		SkipCache:  true,
+	}
+	respCh := make(chan *SearchResponse, 1)
+	errCh := make(chan error, 1)
+	req.OnAllComplete = func(resp *SearchResponse, err error) {
+		if err != nil {
+			errCh <- err
+		} else {
+			respCh <- resp
+		}
+	}
+
+	if err := service.Search(context.Background(), req); err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+
+	select {
+	case <-respCh:
+	case err := <-errCh:
+		t.Fatalf("Search callback returned error: %v", err)
+	case <-time.After(1 * time.Second):
+		t.Fatal("Search timed out")
+	}
+
+	if stored != nil {
+		t.Fatal("expected no cache entry to be stored when SkipCache=true")
+	}
+}
+
 func TestSearchCachesPartialCoverageAfterDeadline(t *testing.T) {
 	store := &mockTorznabIndexerStore{
 		indexers: []*models.TorznabIndexer{

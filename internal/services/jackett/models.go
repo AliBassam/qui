@@ -45,6 +45,10 @@ type TorznabSearchRequest struct {
 	OmitQueryForIDs bool `json:"-"`
 	// SkipHistory prevents recording this search in the history buffer
 	SkipHistory bool `json:"-"`
+	// SkipCache prevents persisting results to the Torznab search cache.
+	// Use this when the caller needs to skip history recording (SkipHistory) but still
+	// wants cache results to be stored for reuse by subsequent searches.
+	SkipCache bool `json:"-"`
 	// ReturnAllResults skips response pagination for internal callers that need the complete result set.
 	ReturnAllResults bool `json:"-"`
 	// OnComplete is called when a search job for an indexer completes
